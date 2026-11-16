@@ -58,3 +58,12 @@ instance must permit this configuration. If a managed Redis provider does not
 allow `CONFIG SET`, enable key-expiration notifications (`Ex`) through the
 provider's Redis configuration; without those events, expired sandbox keys
 will not trigger Kubernetes cleanup.
+
+
+@'
+{
+  "stringData": {
+    "GOOGLE_REFRESH_TOKEN": "GOOGLE REFRESH TOKEN VALUE"
+  }
+}
+'@ | Set-Content -Path patch.json -Encoding ascii

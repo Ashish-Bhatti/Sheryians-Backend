@@ -148,3 +148,17 @@ maintaining readme file
 - The router refreshes a sandbox's 120-second Redis expiry whenever it receives traffic for that sandbox.
 - When a sandbox key expires, the server deletes the matching Kubernetes pod and Service.
 - Configured the router Deployment to read `REDIS_URL` from the Kubernetes `database` Secret.
+
+=> day 7
+- Reviewed the full project flow across the sandbox, router, and auth services.
+- Documented how the sandbox creates user pods, shares a workspace volume, and exposes preview + agent endpoints.
+- Rechecked the Redis-based lifecycle management for sandbox cleanup and expiry handling.
+- Kept the project notes organized in this README so the setup, Kubernetes config, and day-by-day milestones are easy to follow.
+- Focused on improving project clarity and preserving a clean record of what each service is responsible for.
+
+=> day 8
+- Documented local setup, Kubernetes configuration, and the RabbitMQ-to-email notification flow for the Auth and Notification services.
+- Updated Auth to serialize login notification messages as JSON before publishing them to RabbitMQ.
+- Waited for both services to declare the durable notification queue before using it.
+- Aligned the Notification email sender address with the `EMAIL_USER` Kubernetes Secret setting.
+- Made email delivery errors propagate so failed notifications are rejected instead of acknowledged as successful.

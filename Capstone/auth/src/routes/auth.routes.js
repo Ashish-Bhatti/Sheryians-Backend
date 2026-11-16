@@ -38,7 +38,7 @@ authRouter.get('/google/callback', passport.authenticate('google', { session: fa
         res.cookie('token', token, { httpOnly: true });
         res.redirect('/'); // redirect to home page
 
-        res.send('Google login successful');
+        // res.send('Google login successful');
     } catch (error) {
         console.log('Error during Google authentication', error);
         res.redirect('/'); // redirect to home page

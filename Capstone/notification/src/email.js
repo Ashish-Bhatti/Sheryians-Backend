@@ -4,7 +4,7 @@ const transporter = nodemailer.createTransport({
     service: 'gmail',
     auth: {
         type: 'OAuth2',
-        user: process.env.EMAIL_ADDRESS,
+        user: process.env.EMAIL_USER,
         clientId: process.env.GOOGLE_CLIENT_ID,
         clientSecret: process.env.GOOGLE_CLIENT_SECRET,
         refreshToken: process.env.GOOGLE_REFRESH_TOKEN,
@@ -21,7 +21,7 @@ transporter.verify((error, success) => {
 
 export const sendEmail = async (to, subject, text) => {
     const mailOptions = {
-        from: process.env.EMAIL_ADDRESS,
+        from: process.env.EMAIL_USER,
         to,
         subject,
         text,
@@ -31,6 +31,7 @@ export const sendEmail = async (to, subject, text) => {
         const info = await transporter.sendMail(mailOptions);
         console.log('Email sent successfully:', info.messageId);
     } catch (error) {
-        console.error('Error sending email:', error);
-    }
-};  
+    console.error('Error sending email:', error);
+    throw error;
+}
+};

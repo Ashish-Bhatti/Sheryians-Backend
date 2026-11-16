@@ -9,6 +9,6 @@ const connection = await ampqlib.connect(process.env.RABBITMQ_URL);
 const channel = await connection.createChannel();
 
 // create a queue for sending messages to the queue which is Auth this time.
-channel.assertQueue(QUEUE, { durable: true }); // durable: until the queue is deleted, it will survive a RabbitMQ node restart
+await channel.assertQueue(QUEUE, { durable: true }); // durable: until the queue is deleted, it will survive a RabbitMQ node restart
 
 export default channel;

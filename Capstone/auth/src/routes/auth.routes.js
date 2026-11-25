@@ -36,7 +36,7 @@ authRouter.get('/google/callback', passport.authenticate('google', { session: fa
         const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, { expiresIn: '1h' });
 
         res.cookie('token', token, { httpOnly: true });
-        res.redirect('/'); // redirect to home page
+        res.redirect('http://localhost:5173'); // redirect to home page
 
         // res.send('Google login successful');
     } catch (error) {

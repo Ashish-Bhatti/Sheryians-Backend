@@ -4,6 +4,7 @@ import { createPod, waitForPodReady } from './kubernetes/pod.js';
 import { createService } from './kubernetes/service.js';
 import { v7 as uuid } from 'uuid';
 import {createSandboxKey} from "./config/redis.js"
+import cookieParser from 'cookie-parser';
 
 const app = express();
 

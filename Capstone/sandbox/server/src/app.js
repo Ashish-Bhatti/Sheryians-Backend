@@ -1,15 +1,17 @@
 import express from 'express';
 import morgan from 'morgan';
-import { createPod, waitForPodReady } from './kubernetes/pod.js';
-import { createService } from './kubernetes/service.js';
-import { v7 as uuid } from 'uuid';
-import {createSandboxKey} from "./config/redis.js"
 import cookieParser from 'cookie-parser';
+import sandboxRouter from './routes/sandbox.routes.js';
 
 const app = express();
 
 app.use(morgan('dev'));
 app.use(express.json());
+app.use(cookieParser()); // it is middleware just like json - it help us to read cookies from request
+
+
+app.use('/api/sandbox', sandboxRouter);
+
 
 /*
 express.urlencoded() → Reads HTML form request bodies.
@@ -31,29 +33,5 @@ app.get('/api/sandbox/check', (req, res) => {
     });
 });
 
-app.post('/api/sandbox/start', async (req, res) => {
-    const sandboxId = uuid();
-
-    try {
-        await Promise.all([
-            createPod(sandboxId),
-            createService(sandboxId),
-            createSandboxKey(sandboxId),
-        ]);
-        await waitForPodReady(sandboxId);
-    } catch (error) {
-        console.error(`Failed to start sandbox ${sandboxId}:`, error);
-        return res.status(error.statusCode || 500).json({
-            message: error.message || 'Failed to start sandbox',
-            status: 'error',
-        });
-    }
-
-    return res.status(201).json({
-        message: 'Sandbox enviroment created successfully',
-        sandboxId,
-        previewUrl: `http://${sandboxId}.preview.localhost`,
-    });
-});
 
 export default app;

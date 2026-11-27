@@ -11,7 +11,7 @@ export function authMiddleware(req, res, next) {
     if (!decoded) {
         return res.status(401).json({ message: 'Invalid authentication token' });
     }
-
+    
     req.user = decoded; // Attach the decoded user information to the request object
     next(); // Proceed to the next middleware or route handler
 }

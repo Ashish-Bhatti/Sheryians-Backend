@@ -33,6 +33,17 @@ build:
           - src: '**/*.json'
             dest: /app
 
+    - image: sync-agent
+      context: sandbox/sync-agent
+      docker:
+        dockerfile: dockerfile
+      sync:
+        manual:
+          - src: '**/*.js'
+            dest: /app
+          - src: '**/*.json'
+            dest: /app
+
     - image: router
       context: sandbox/router
       docker:

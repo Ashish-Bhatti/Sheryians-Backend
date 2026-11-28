@@ -12,6 +12,6 @@ redis.on('error', (err) => {
 
 export async function refreshTTL(sandboxId) {
     // expire method sets the expiration time for the key in seconds
-    await redis.expire(`sandbox:${sandboxId}`, 120);
+    await redis.expire(`sandbox:${sandboxId}`, 60 * 20);
 }
 

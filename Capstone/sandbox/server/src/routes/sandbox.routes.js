@@ -41,7 +41,7 @@ sandboxRouter.post('/start', authMiddleware, async (req, res) => {
 
     try {
         await Promise.all([
-            createPod(sandboxId),
+            createPod(sandboxId,projectId),
             createService(sandboxId),
             createSandboxKey(sandboxId),
         ]);

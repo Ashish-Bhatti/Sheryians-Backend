@@ -188,6 +188,15 @@ export async function createPod(sandboxId,projectId) {
                                     key : "AWS_REGION"
                                 }
                             }
+                        },
+                        {
+                            name : "AWS_BUCKET_NAME",
+                            valueFrom : {
+                                secretKeyRef : {
+                                    name : "aws",
+                                    key : "AWS_BUCKET_NAME"
+                                }
+                            }
                         }
                     ]
                 }

@@ -24,7 +24,10 @@ agentRouter.post('/invoke', async (req, res) => {
         'Connection': 'keep-alive',
     });
 
-    const writer = (text) => res.write(text);
+    const sendEvent = (event, data) => {
+        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+    const writer = (text) => sendEvent('activity', text);
 
     try {
         const response = await agent.stream(
@@ -46,16 +49,14 @@ agentRouter.post('/invoke', async (req, res) => {
         );
 
         for await (const chunk of response) {
-            console.log(chunk);
-            // send the chunk to the client as an SSE event. The client can listen to these events using the EventSource API.
-            res.write(`data: ${JSON.stringify(chunk)}\n\n`);
+            sendEvent('state', chunk);
         }
-        res.write('data: [DONE]\n\n');
+        sendEvent('done', true);
         res.end();
     } catch (error) {
         console.error('Error occurred while invoking agent:', error);
         if (res.headersSent) {
-            // SSE response has already started; don't send JSON.
+            sendEvent('error', { message: 'The AI request failed. Please try again.' });
             res.end();
             return;
         }

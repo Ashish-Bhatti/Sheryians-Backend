@@ -1,4 +1,4 @@
-export default function TopBar({ sandboxId, activeTab, onTabChange, status }) {
+export default function TopBar({ sandboxId, activeTab, onTabChange, status, onBackToProjects }) {
   const shortId = sandboxId ? sandboxId.slice(0, 8) + '…' : ''
 
   const statusConfig = {
@@ -19,6 +19,16 @@ export default function TopBar({ sandboxId, activeTab, onTabChange, status }) {
 
       {/* Left — Logo + sandbox ID */}
       <div className="flex items-center gap-3">
+        <button onClick={onBackToProjects}
+          aria-label="Back to project selection"
+          title="Back to projects"
+          className="flex items-center gap-1 rounded px-2 py-1 text-xs transition-colors cursor-pointer"
+          style={{ color: '#94a3b8', background: 'rgba(255,255,255,0.04)', border: '1px solid #1e2d45' }}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M19 12H5M12 19l-7-7 7-7" />
+          </svg>
+          Projects
+        </button>
         <div className="flex items-center gap-2">
           <div className="w-6 h-6 rounded flex items-center justify-center"
             style={{ background: 'linear-gradient(135deg, rgba(34,211,238,0.2), rgba(8,145,178,0.1))', border: '1px solid rgba(34,211,238,0.3)' }}>

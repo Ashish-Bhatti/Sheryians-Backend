@@ -1,5 +1,6 @@
-import { useState, useRef, useCallback } from 'react'
+import { useState, useRef, useCallback, useEffect } from 'react'
 import SplashScreen from './components/SplashScreen'
+import LoginPage from './components/LoginPage'
 import TopBar from './components/TopBar'
 import FileExplorer from './components/FileExplorer'
 import PreviewFrame from './components/PreviewFrame'
@@ -8,6 +9,11 @@ import Terminal from './components/Terminal'
 import AiChat from './components/AiChat'
 
 export default function App() {
+  const [authStatus, setAuthStatus] = useState('checking')
+  const [authError, setAuthError] = useState('')
+  const [authCheckKey, setAuthCheckKey] = useState(0)
+  const [projects, setProjects] = useState([])
+
   // Sandbox state
   const [sandbox, setSandbox] = useState(null) // { sandboxId, previewUrl, agentBase }
   const [status, setStatus] = useState('ready')
@@ -23,10 +29,45 @@ export default function App() {
   const dragStartY = useRef(0)
   const dragStartH = useRef(0)
 
+  useEffect(() => {
+    let active = true
+
+    fetch('/api/sandbox/projects', { credentials: 'include' })
+      .then(async response => {
+        if (response.status === 401) {
+          if (active) setAuthStatus('signed-out')
+          return null
+        }
+        if (!response.ok) throw new Error(`Could not load projects (${response.status})`)
+        return response.json()
+      })
+      .then(data => {
+        if (!active || !data) return
+        setProjects(Array.isArray(data.projects) ? data.projects : [])
+        setAuthError('')
+        setAuthStatus('signed-in')
+      })
+      .catch(error => {
+        if (!active) return
+        setAuthError(error.message)
+        setAuthStatus('error')
+      })
+
+    return () => { active = false }
+  }, [authCheckKey])
+
   const handleSandboxCreated = useCallback((data) => {
     const agentBase = `http://${data.sandboxId}.agent.localhost`
     setSandbox({ sandboxId: data.sandboxId, previewUrl: data.previewUrl, agentBase })
     setStatus('ready')
+  }, [])
+
+  const handleBackToProjects = useCallback(() => {
+    setSandbox(null)
+    setActiveFile(null)
+    setActiveTab('preview')
+    setAuthStatus('checking')
+    setAuthCheckKey(key => key + 1)
   }, [])
 
   const handleFilesChanged = useCallback(() => {
@@ -59,9 +100,38 @@ export default function App() {
     document.addEventListener('mouseup', onUp)
   }
 
+  if (authStatus === 'checking') {
+    return (
+      <main className="flex h-full w-full items-center justify-center" style={{ background: '#070b14' }}>
+        <p className="text-sm" style={{ color: '#94a3b8' }}>Checking your account…</p>
+      </main>
+    )
+  }
+
+  if (authStatus === 'signed-out') return <LoginPage />
+
+  if (authStatus === 'error') {
+    return (
+      <main className="flex h-full w-full flex-col items-center justify-center gap-4 px-6 text-center"
+        style={{ background: '#070b14' }}>
+        <p className="text-sm" role="alert" style={{ color: '#fca5a5' }}>
+          Could not verify your account. {authError}
+        </p>
+        <button onClick={() => {
+          setAuthStatus('checking')
+          setAuthCheckKey(key => key + 1)
+        }}
+          className="rounded-lg px-4 py-2 text-sm font-medium"
+          style={{ background: '#22d3ee', color: '#070b14' }}>
+          Try again
+        </button>
+      </main>
+    )
+  }
+
   // Landing / splash
   if (!sandbox) {
-    return <SplashScreen onSandboxCreated={handleSandboxCreated} />
+    return <SplashScreen onSandboxCreated={handleSandboxCreated} projects={projects} />
   }
 
   const { sandboxId, previewUrl, agentBase } = sandbox
@@ -76,6 +146,7 @@ export default function App() {
         activeTab={activeTab}
         onTabChange={setActiveTab}
         status={status}
+        onBackToProjects={handleBackToProjects}
       />
 
       {/* Main layout */}

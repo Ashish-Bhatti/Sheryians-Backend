@@ -55,6 +55,30 @@
   ::-webkit-scrollbar-thumb:hover {
     background: var(--accent-dim);
   }
+
+  .chat-messages {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .chat-messages::-webkit-scrollbar {
+    display: none;
+  }
+
+  .project-list {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .project-list::-webkit-scrollbar {
+    display: none;
+  }
+
+  .splash-content {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .splash-content::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 /* xterm overrides */

@@ -5,12 +5,16 @@ import {sendAuthNotification} from '../config/mq.js'
 import jwt from 'jsonwebtoken';
 
 const authRouter = Router();
+const frontendUrl = (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/$/, '');
 
 authRouter.get('/google', passport.authenticate('google', {
     session: false,
     scope: ['profile', 'email'] }));
 
-authRouter.get('/google/callback', passport.authenticate('google', { session: false, failureRedirect: '/login' }), async (req, res) => {
+authRouter.get('/google/callback', passport.authenticate('google', {
+    session: false,
+    failureRedirect: `${frontendUrl}/login?error=google`,
+}), async (req, res) => {
     try {
         const { id, displayName, emails, photos } = req.user;
         let user = await User.findOne({ googleId: id });
@@ -35,13 +39,18 @@ authRouter.get('/google/callback', passport.authenticate('google', { session: fa
 
         const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, { expiresIn: '1h' });
 
-        res.cookie('token', token, { httpOnly: true });
-        res.redirect('http://localhost:5173'); // redirect to home page
+        res.cookie('token', token, {
+            httpOnly: true,
+            secure: process.env.NODE_ENV === 'production',
+            sameSite: 'lax',
+            maxAge: 60 * 60 * 1000,
+        });
+        res.redirect(frontendUrl);
 
         // res.send('Google login successful');
     } catch (error) {
         console.log('Error during Google authentication', error);
-        res.redirect('/'); // redirect to home page
+        res.redirect(`${frontendUrl}/login?error=google`);
     }
 });
 

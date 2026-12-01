@@ -2,3 +2,4 @@
 **/.env
 zzsecret.md
 **/secrets.yml
+**/secrets-backup.yaml

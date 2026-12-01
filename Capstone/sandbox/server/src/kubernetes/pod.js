@@ -137,7 +137,7 @@ export async function createPod(sandboxId,projectId) {
                     ],
                 },
                 {
-                    image: "sync-agent",
+                    image: "sync-agent:latest",
                     imagePullPolicy: 'IfNotPresent',
                     name: 'sync-agent-container',
                     ports: [{ containerPort: 4000, name: 'http' }],

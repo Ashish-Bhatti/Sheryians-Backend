@@ -25,7 +25,7 @@ function ActivityLog({ lines }) {
           <span className="text-xs shrink-0 mt-px" style={{ color: '#475569' }}>
             {line.type === 'reading' ? '📖' : line.type === 'updating' ? '✏️' : line.type === 'success' ? '✅' : '💬'}
           </span>
-          <span className="text-xs font-mono break-all" style={{ color: '#64748b' }}>{line.text}</span>
+          <span className="text-xs" style={{ color: '#64748b' }}>{line.text}</span>
         </div>
       ))}
     </div>
@@ -42,18 +42,22 @@ function Message({ msg }) {
           ✦
         </div>
       )}
-      <div className="max-w-[85%]">
+      <div className="min-w-0 max-w-[85%]">
         <div className="px-3 py-2 rounded-xl text-sm leading-relaxed"
-          style={isUser ? {
-            background: 'linear-gradient(135deg, rgba(34,211,238,0.15), rgba(8,145,178,0.08))',
-            border: '1px solid rgba(34,211,238,0.25)',
-            color: '#e2e8f0',
-            borderBottomRightRadius: '4px'
-          } : {
-            background: 'rgba(255,255,255,0.04)',
-            border: '1px solid #1e2d45',
-            color: '#cbd5e1',
-            borderBottomLeftRadius: '4px'
+          style={{
+            ...(isUser ? {
+              background: 'linear-gradient(135deg, rgba(34,211,238,0.15), rgba(8,145,178,0.08))',
+              border: '1px solid rgba(34,211,238,0.25)',
+              color: '#e2e8f0',
+              borderBottomRightRadius: '4px'
+            } : {
+              background: 'rgba(255,255,255,0.04)',
+              border: '1px solid #1e2d45',
+              color: '#cbd5e1',
+              borderBottomLeftRadius: '4px'
+            }),
+            whiteSpace: 'pre-wrap',
+            overflowWrap: 'anywhere'
           }}>
           {msg.content}
         </div>
@@ -69,11 +73,45 @@ function Message({ msg }) {
 }
 
 function parseActivityLine(line) {
-  if (!line.trim()) return null
-  if (line.startsWith('Reading files')) return { type: 'reading', text: line }
-  if (line.startsWith('Updating files')) return { type: 'updating', text: line }
-  if (line.toLowerCase().includes('success')) return { type: 'success', text: line }
-  return { type: 'info', text: line }
+  const text = line.trim().toLowerCase()
+  if (!text) return null
+  if (text.includes('listing files') || text.includes('files listed successfully')) {
+    return { type: 'reading', text: 'Scanning project files' }
+  }
+  if (text.includes('reading file contents')) return { type: 'reading', text: 'Reading project files' }
+  if (text.includes('file contents read successfully')) return { type: 'reading', text: 'Project files read' }
+  if (text.includes('updating file contents')) return { type: 'updating', text: 'Applying your changes' }
+  if (text.includes('file contents updated successfully')) return { type: 'success', text: 'Changes saved' }
+  return null
+}
+
+function getAssistantText(state) {
+  const messages = Array.isArray(state?.messages) ? state.messages : []
+
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const item = messages[index]
+    if (!item || typeof item !== 'object') continue
+
+    const message = item.kwargs || item.data || item
+    const messageId = Array.isArray(item.id) ? item.id.join('/') : item.id
+    const role = message.role || item.role
+    const type = message.type || item.type
+    const isAssistant = role === 'assistant' || type === 'ai' || /AIMessage/.test(messageId || '')
+    if (!isAssistant) continue
+
+    const content = message.content ?? item.content
+    if (typeof content === 'string' && content.trim()) return content.trim()
+    if (Array.isArray(content)) {
+      const text = content
+        .filter(part => part && (part.type === 'text' || typeof part === 'string'))
+        .map(part => typeof part === 'string' ? part : part.text || '')
+        .join('')
+        .trim()
+      if (text) return text
+    }
+  }
+
+  return ''
 }
 
 export default function AiChat({ sandboxId, onFilesChanged }) {
@@ -88,7 +126,6 @@ export default function AiChat({ sandboxId, onFilesChanged }) {
   const [input, setInput] = useState('')
   const [streaming, setStreaming] = useState(false)
   const bottomRef = useRef(null)
-  const esRef = useRef(null)
   const textareaRef = useRef(null)
 
   useEffect(() => {
@@ -129,7 +166,7 @@ export default function AiChat({ sandboxId, onFilesChanged }) {
       const updateMsg = () => {
         setMessages(prev => prev.map(m =>
           m.id === aiMsgId
-            ? { ...m, content: aiContent || '…', activity: [...activityLines], pending: !aiContent }
+            ? { ...m, content: aiContent || '', activity: [...activityLines].slice(-4), pending: !aiContent }
             : m
         ))
       }
@@ -139,29 +176,38 @@ export default function AiChat({ sandboxId, onFilesChanged }) {
         if (done) break
 
         buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split('\n')
-        buffer = lines.pop()
+        const events = buffer.split(/\r?\n\r?\n/)
+        buffer = events.pop()
 
-        for (const line of lines) {
-          if (!line.trim()) continue
-          const parsed = parseActivityLine(line)
-          if (parsed) {
-            activityLines = [...activityLines, parsed]
-            // If looks like final AI text response
-            if (parsed.type === 'info' && line.length > 30) {
-              aiContent = line
+        for (const eventBlock of events) {
+          let eventName = 'message'
+          const data = []
+          for (const line of eventBlock.split(/\r?\n/)) {
+            if (line.startsWith('event:')) eventName = line.slice(6).trim()
+            if (line.startsWith('data:')) data.push(line.slice(5).trim())
+          }
+          const eventData = data.join('\n')
+          if (!eventData || eventData === '[DONE]') continue
+
+          if (eventName === 'activity') {
+            const parsed = parseActivityLine(JSON.parse(eventData))
+            if (parsed && !activityLines.some(item => item.text === parsed.text)) {
+              activityLines = [...activityLines, parsed].slice(-4)
             }
+          } else if (eventName === 'state') {
+            aiContent = getAssistantText(JSON.parse(eventData)) || aiContent
+          } else if (eventName === 'error') {
+            const error = JSON.parse(eventData)
+            throw new Error(error.message || 'The AI request failed.')
           }
           updateMsg()
         }
       }
 
-      // If no textual content came through, construct a summary
       if (!aiContent) {
-        const updates = activityLines.filter(l => l.type === 'success')
-        aiContent = updates.length
-          ? 'Done! Files have been updated successfully.'
-          : 'Changes applied to your project.'
+        aiContent = activityLines.some(line => line.type === 'success')
+          ? 'Your project was updated, but the AI did not return a summary.'
+          : 'The AI finished without returning a readable response.'
       }
 
       setMessages(prev => prev.map(m =>
@@ -212,7 +258,7 @@ export default function AiChat({ sandboxId, onFilesChanged }) {
       </div>
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto px-3 py-3 flex flex-col gap-4">
+      <div className="chat-messages flex-1 overflow-y-auto px-3 py-3 flex flex-col gap-4">
         {messages.map((msg, i) => (
           <div key={msg.id || i}>
             {msg.pending && !msg.content ? (

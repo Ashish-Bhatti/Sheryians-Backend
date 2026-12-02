@@ -2,111 +2,187 @@ import axios from 'axios';
 import { tool } from 'langchain';
 import { z } from 'zod';
 
-// when we work with langchain we can pass 2 parameters to our agent. First one should be a object containing the messages and the second one should be a config object. The config object can contain a context field. The context field can be used to pass additional information to the agent, such as the projectId. For example, if we want to pass the projectId to the agent, we can do it like this:
+// ---------- Token-saving limits (tune these) ----------
+const MAX_LIST_FILES = 150;          // max paths returned by list_files
+const MAX_CHARS_PER_FILE = 6000;     // max chars returned per file by read_files
+const MAX_TOTAL_READ_CHARS = 16000;  // hard cap across all files in one read_files call
+
+const IGNORED = [
+    'node_modules', '.git/', '/dist/', '/build/', '.next/', '.cache/',
+    'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml',
+    '.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.woff', '.woff2', '.ttf', '.mp4', '.svg',
+];
+
+const baseUrl = (config) => `http://sandbox-service-${config.context.projectId}:3000`;
+const noop = () => {};
+
+// Normalise whatever the sandbox returns into [{ file, content }].
+// NOTE: adjust this if your /read-file response has a different shape.
+function normaliseReadResponse(data) {
+    const src = data?.files ?? data?.results ?? data;
+    if (Array.isArray(src)) {
+        return src.map((f) => ({
+            file: f.file ?? f.path ?? f.name ?? 'unknown',
+            content: typeof f.content === 'string' ? f.content : JSON.stringify(f.content ?? ''),
+        }));
+    }
+    if (src && typeof src === 'object') {
+        return Object.entries(src).map(([file, content]) => ({
+            file,
+            content: typeof content === 'string' ? content : JSON.stringify(content),
+        }));
+    }
+    return [{ file: 'response', content: String(src ?? '') }];
+}
+
+function sliceLines(content, startLine, endLine) {
+    if (!startLine && !endLine) return content;
+    const lines = content.split('\n');
+    const from = Math.max((startLine ?? 1) - 1, 0);
+    const to = endLine ?? lines.length;
+    return lines.slice(from, to).join('\n');
+}
+
 export const listFiles = tool(
     async ({}, config) => {
-        // The writer function is used to write messages to the console. It is passed in the context object when invoking the agent. If it is not provided, we use a no-op function that does nothing.
-        const writer = config.context?.writer ?? (() => {});
+        const writer = config.context?.writer ?? noop;
+        writer('Listing files in project directory...\n');
+        console.log('[TOOL CALLED]', 'list_files');
 
-        writer("Listing files in project directory...\n")
+        const response = await axios.get(`${baseUrl(config)}/list-files`);
+        const all = response.data.files ?? [];
+        const filtered = all.filter((f) => !IGNORED.some((p) => f.includes(p)));
+        const shown = filtered.slice(0, MAX_LIST_FILES);
 
+        writer(`Listed ${shown.length} files.\n`);
 
-        const response = await axios.get(`http://sandbox-service-${config.context.projectId}:3000/list-files`);
-
-        writer("Files listed successfully." + "Files: " + response.data.files.join(",") + "\n");
-
-        return JSON.stringify(response.data.files);
+        const note = filtered.length > shown.length
+            ? ` (+${filtered.length - shown.length} more not shown)`
+            : '';
+        return shown.join('\n') + note;
     },
     {
         name: 'list_files',
         description:
-            'Discover available project files. This tool ONLY lists files. It does not read or modify files. After using this tool, you must use read_files to inspect the relevant file before making changes.',
+            'List project source files (node_modules, lockfiles and assets are hidden). Call once per task. Does not read or modify files.',
         schema: z.object({}),
-    },)
-
+    }
+);
 
 export const readFile = tool(
-    async ({ files = [] }, config) => {
-        const writer = config.context?.writer ?? (() => {});
+    async ({ files = [], startLine, endLine }, config) => {
+        const writer = config.context?.writer ?? noop;
+        writer('Reading file contents...\n');
+        console.log('[TOOL CALLED]', 'read_files');
 
-        writer("Reading file contents...\n");
+        let response;
+        try {
+            response = await axios.get(
+                `${baseUrl(config)}/read-file?files=` + files.join(',')
+            );
+        } catch (err) {
+            const msg = err.response
+                ? `${err.response.status} ${JSON.stringify(err.response.data)}`
+                : err.message;
+            console.error('[read_files ERROR]', msg);
+            return `Error reading files: ${msg}. Check the paths against list_files and retry.`;
+        }
+        console.log('[read_files RAW]', JSON.stringify(response.data).slice(0, 300));
 
-        const response = await axios.get(`http://sandbox-service-${config.context.projectId}:3000/read-file?files=` + files.join(','));
+        let budget = MAX_TOTAL_READ_CHARS;
+        const out = normaliseReadResponse(response.data).map(({ file, content }) => {
+            let text = sliceLines(content, startLine, endLine);
+            const limit = Math.min(MAX_CHARS_PER_FILE, budget);
+            let truncated = false;
+            if (text.length > limit) {
+                text = text.slice(0, Math.max(limit, 0));
+                truncated = true;
+            }
+            budget -= text.length;
+            return (
+                `=== ${file} ===\n${text}` +
+                (truncated
+                    ? `\n[TRUNCATED - call read_files again with startLine/endLine to see more]`
+                    : '')
+            );
+        });
 
-        writer("File contents read successfully.\n");
-
-
-        return JSON.stringify(response.data);
+        writer('File contents read successfully.\n');
+        return out.join('\n\n');
     },
     {
         name: 'read_files',
-        description: 'Read the contents of project files before modifying them. After reading the relevant file, use update_files to apply the requested change.',
+        description:
+            'Read files you are about to modify. Output is size-capped; use startLine/endLine to read a specific range of large files. Only read files you actually need.',
         schema: z.object({
-            files: z.array(z.string()).describe('The list of files absolute paths to read. These should be files that were listed using the list_files tool or created later'),
+            files: z.array(z.string()).describe('Absolute paths of files to read.'),
+            startLine: z.number().int().nullish().describe('1-based first line to return (optional).'),
+            endLine: z.number().int().nullish().describe('Last line to return (optional).'),
         }),
     }
 );
 
 export const updateFiles = tool(
     async ({ files }, config) => {
-        const writer = config.context?.writer ?? (() => {});
+        const writer = config.context?.writer ?? noop;
+        writer('Updating file contents...\n');
+        console.log('[TOOL CALLED]', 'update_files');
 
-        writer("Updating file contents...\n");
+        const response = await axios.patch(`${baseUrl(config)}/update-files`, {
+            updates: files,
+        });
 
-        const response = await axios.patch(
-            `http://sandbox-service-${config.context.projectId}:3000/update-files`,
-            {
-                updates: files,
-            }
-        );
+        writer('File contents updated successfully.\n');
 
-        writer("File contents updated successfully.\n");
-
-        return JSON.stringify(response.data.results);
+        // Return a short summary instead of echoing the full results back into the context.
+        return `Updated ${files.length} file(s): ${files.map((f) => f.file).join(', ')}`;
     },
-     {
-        name: "update_files",
-        description: "Update the contents of specified files. This is useful for making changes to files based on the requirements of the task at hand. this tool can also use to create new files by providing a new file name in the file field and the content to be added in the content field.",
+    {
+        name: 'update_files',
+        description:
+            'Create or fully overwrite files. Provide the complete content of each file. Batch related files into one call. For small edits to an existing file, prefer replace_in_file.',
         schema: z.object({
-            files: z.array(z.object({
-                file: z.string().describe("The absolute path of the file to update"),
-                content: z.string().describe("The new content for the file, the content should support json format.")
-            })).describe("The list of files to update and their new contents")
-        })
+            files: z.array(
+                z.object({
+                    file: z.string().describe('Absolute path of the file to create or overwrite.'),
+                    content: z.string().describe('The complete new content of the file.'),
+                })
+            ),
+        }),
     }
 );
 
+// Small edits without re-sending the whole file through the model.
+export const replaceInFile = tool(
+    async ({ file, find, replace }, config) => {
+        const writer = config.context?.writer ?? noop;
+        writer(`Editing ${file}...\n`);
+        console.log('[TOOL CALLED]', 'replace_in_file');
 
-// import https from 'https';
+        const readRes = await axios.get(`${baseUrl(config)}/read-file?files=` + file);
+        const current = normaliseReadResponse(readRes.data)[0]?.content ?? '';
 
-// HTTPS agent used when communicating with services that use HTTPS
-// and may have self-signed/untrusted certificates.
-//
-// We are currently using HTTP between our Kubernetes services,
-// so this is not needed right now.
-//
-// If we switch the service back to HTTPS in the future, restore:
-//
-// import https from 'https';
-//
-// const httpsAgent = new https.Agent({
-//     rejectUnauthorized: false,
-// });
-//
-// Then pass `httpsAgent` in the Axios request options.
-//
-// IMPORTANT:
-// If you see an error like:
-//   EPROTO
-//   tls_validate_record_header
-//   wrong version number
-//
-// Check whether the URL uses `https://` while the target server
-// is actually serving plain `http://`. This was the cause of this issue.
+        const occurrences = current.split(find).length - 1;
+        if (occurrences === 0) return `Error: text to find was not found in ${file}.`;
+        if (occurrences > 1) {
+            return `Error: found ${occurrences} matches in ${file}. Provide a longer, unique "find" string.`;
+        }
 
-/*
-import axios from 'axios';
-// import https from 'https';
-import { tool } from 'langchain';
-import { z } from 'zod';
- */
+        await axios.patch(`${baseUrl(config)}/update-files`, {
+            updates: [{ file, content: current.replace(find, () => replace) }],
+        });
+
+        writer('Edit applied.\n');
+        return `Edited ${file}.`;
+    },
+    {
+        name: 'replace_in_file',
+        description:
+            'Replace one exact, unique snippet of text in an existing file. Cheaper than update_files for small changes. "find" must match exactly once.',
+        schema: z.object({
+            file: z.string().describe('Absolute path of the file to edit.'),
+            find: z.string().describe('Exact existing text to replace (must be unique in the file).'),
+            replace: z.string().describe('The replacement text.'),
+        }),
+    }
+);

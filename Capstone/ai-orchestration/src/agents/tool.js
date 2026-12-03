@@ -69,28 +69,38 @@ export const listFiles = tool(
     }
 );
 
+// Read a single file. Never throws: failures come back as a short, actionable message.
+async function readOne(file, config, attempt = 1) {
+    try {
+        const res = await axios.get(`${baseUrl(config)}/read-file`, { params: { files: file } });
+        console.log('[read_files RAW]', JSON.stringify(res.data).slice(0, 200));
+        const parsed = normaliseReadResponse(res.data);
+        return { file, content: parsed.map((p) => p.content).join('\n') };
+    } catch (err) {
+        const status = err.response?.status;
+        // Retry once on network errors / 5xx (transient)
+        if (attempt < 2 && (!status || status >= 500)) return readOne(file, config, attempt + 1);
+        console.error('[read_files ERROR]', file, status ?? err.message);
+        const error =
+            status === 404 || status === 400
+                ? 'File not found. It probably does not exist yet. If you need it, create it with update_files. Do NOT retry reading it.'
+                : `Could not read this file (${status ?? err.message}). Do NOT retry; continue the task with update_files.`;
+        return { file, error };
+    }
+}
+
 export const readFile = tool(
     async ({ files = [], startLine, endLine }, config) => {
         const writer = config.context?.writer ?? noop;
         writer('Reading file contents...\n');
         console.log('[TOOL CALLED]', 'read_files');
 
-        let response;
-        try {
-            response = await axios.get(
-                `${baseUrl(config)}/read-file?files=` + files.join(',')
-            );
-        } catch (err) {
-            const msg = err.response
-                ? `${err.response.status} ${JSON.stringify(err.response.data)}`
-                : err.message;
-            console.error('[read_files ERROR]', msg);
-            return `Error reading files: ${msg}. Check the paths against list_files and retry.`;
-        }
-        console.log('[read_files RAW]', JSON.stringify(response.data).slice(0, 300));
+        const unique = [...new Set(files)];
+        const results = await Promise.all(unique.map((f) => readOne(f, config)));
 
         let budget = MAX_TOTAL_READ_CHARS;
-        const out = normaliseReadResponse(response.data).map(({ file, content }) => {
+        const out = results.map(({ file, content, error }) => {
+            if (error) return `=== ${file} ===\n[${error}]`;
             let text = sliceLines(content, startLine, endLine);
             const limit = Math.min(MAX_CHARS_PER_FILE, budget);
             let truncated = false;

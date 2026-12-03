@@ -3,7 +3,7 @@ import { ChatMistralAI } from "@langchain/mistralai";
 
 const model = new ChatMistralAI({
   apiKey: process.env.MISTRAL_API_KEY,
-  model: "mistral-large-4-0",
+  model: "mistral-medium-latest",
   temperature: 0,
   maxTokens: 512,
   // configuration: {
